@@ -1062,7 +1062,35 @@ async def _read_connector_messages(
         if message_type == "response":
             manager.resolve_response(connector_id, message)
         elif message_type == "notification":
+            if message.get("method") == "connector.heartbeat":
+                await _acknowledge_heartbeat(websocket, connection)
             notification_pump.enqueue_message(message)
+
+
+async def _acknowledge_heartbeat(
+    websocket: WebSocket, connection: ConnectorConnection
+) -> None:
+    """Tell the Connector its heartbeat arrived.
+
+    Without an acknowledgement a Connector cannot tell a quiet server from a
+    dead network path: writes keep succeeding while the server sees nothing.
+    Servers that never sent this ack simply leave the Connector's check off.
+    """
+    try:
+        async with connection.send_lock:
+            await asyncio.wait_for(
+                websocket.send_json(
+                    {
+                        "type": "notification",
+                        "method": "connector.heartbeat.ack",
+                        "params": {},
+                    }
+                ),
+                5,
+            )
+    except (TimeoutError, RuntimeError, OSError):
+        # The reader loop reports the disconnect; a failed ack must not block it.
+        return
 
 
 def _parse_connector_authorization(authorization: str) -> tuple[str, str]:

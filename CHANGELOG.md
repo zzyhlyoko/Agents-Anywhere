@@ -54,6 +54,7 @@
 
 ### 本机连接
 
+- 设备与服务器的连接在链路静默中断后会主动重连：Connector 通过心跳确认发现连接已失效，最多约 75 秒就会重连，不再长时间显示离线。（[#1](https://github.com/zzyhlyoko/Agents-Anywhere/pull/1)）
 - 修复 Windows 下通过 npm 或 `.cmd`/`.bat` 封装安装的 Claude Code、Codex、Pi、Cursor 等 Agent 因优先命中无后缀脚本或缺少命令行解析而无法探测与启动的问题，停止时同步清理子进程树；Windows 设备概览页中未安装的内置 Agent（如 Amp、goose、DSH）现已正确归入「未安装」折叠区，点击后展示手动安装指引。（[#909](https://github.com/anywhere-labs/Agents-Anywhere/pull/909)）
 - 普通模式（未加密）设备在首次接入云端或从加密模式切回普通模式时，现在默认开启「允许 MCP 外部调度」（加密模式仍始终关闭），仍可随时在本机手动开关。（[81c61e45](https://github.com/anywhere-labs/Agents-Anywhere/commit/81c61e458860c331c4ceb421a374974b1ce32112)）
 - AA 插件退出登录前会弹窗确认，并提示退出后本机连接将停止。（[#789](https://github.com/anywhere-labs/Agents-Anywhere/pull/789)）

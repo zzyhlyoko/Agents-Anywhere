@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
@@ -68,6 +69,11 @@ from connector.server.urls import (
 
 INGEST_ONLY_NOTIFICATION_METHODS = frozenset({"timeline.sync"})
 SYNC_STATE_FLUSH_INTERVAL_SECONDS = 1.0
+#: A dead network path can leave ``send`` succeeding while the server sees
+#: nothing. The server acknowledges every heartbeat; after the first ack, a
+#: silent gap longer than this forces a reconnect instead of waiting for the
+#: transport to notice. Servers without acks leave the check off.
+HEARTBEAT_ACK_TIMEOUT_SECONDS = 75.0
 
 
 class BackendRpcClient:
@@ -82,6 +88,9 @@ class BackendRpcClient:
         device_settings_sink: DeviceSettingsSink | None = None,
     ) -> None:
         self.config = config
+        #: Monotonic time of the last heartbeat acknowledgement; ``None`` until
+        #: the server proves it supports acks.
+        self._heartbeat_ack_at: float | None = None
         self.sync_state_store = sync_state_store
         if self.sync_state_store is None:
             self.sync_state_store = JsonSyncStateStore(
@@ -315,7 +324,11 @@ class BackendRpcClient:
 
     async def _read_backend_messages(self, ws, request_session) -> None:
         async for raw_message in ws:
-            self.start_message(json.loads(raw_message), request_session=request_session)
+            message = json.loads(raw_message)
+            if message.get("method") == "connector.heartbeat.ack":
+                self._heartbeat_ack_at = time.monotonic()
+                continue
+            self.start_message(message, request_session=request_session)
 
     async def _publish_runtime_capabilities(
         self, request_session: ConnectorRequestSession
@@ -406,9 +419,18 @@ class BackendRpcClient:
         await self._rpc.send_response(request_id, ok=ok, result=result, error=error)
 
     async def _heartbeat_loop(self) -> None:
+        self._heartbeat_ack_at = None
         while True:
             await self.send_notification("connector.heartbeat", {})
             await asyncio.sleep(self.config.heartbeat_seconds)
+            ack_at = self._heartbeat_ack_at
+            if (
+                ack_at is not None
+                and time.monotonic() - ack_at > HEARTBEAT_ACK_TIMEOUT_SECONDS
+            ):
+                raise ConnectorNetworkError(
+                    "backend heartbeat acknowledgement timed out"
+                )
 
     async def _sync_state_flush_loop(self) -> None:
         while True:
